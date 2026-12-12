@@ -27,7 +27,7 @@ jobs:
           LCP_PGLITE_MODULE: ${{ runner.temp }}/lcp-db/node_modules/@electric-sql/pglite/dist/index.js
         run: node --test tests/push-database.test.mjs tests/call-history-database.test.mjs tests/door-sensors-database.test.mjs tests/lighting-database.test.mjs
   browser:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
