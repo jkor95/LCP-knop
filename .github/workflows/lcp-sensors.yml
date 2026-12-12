@@ -30,7 +30,7 @@ jobs:
         run: |
           python - <<'PY'
           import re, pathlib
-          for name in ('app.html','settings.html'):
+          for name in ('app.html','settings.html','lights.html'):
               text = pathlib.Path(name).read_text(encoding='utf-8')
               js = re.search(r'<script type="module">([\s\S]*?)</script>',text)
               if not js: raise SystemExit(f'Geen module JavaScript in {name}')
@@ -38,3 +38,4 @@ jobs:
           PY
           node --check app.html.mjs
           node --check settings.html.mjs
+          node --check lights.html.mjs
