@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#123d36"><title>LCP · Lichtbeheer</title>
+<style>
+body{font:16px system-ui;margin:0;background:#f2f6f4;color:#173d35}main{max-width:620px;margin:auto;padding:22px}a{color:#16704e}h1{margin-bottom:4px}.panel{background:white;border-radius:16px;padding:20px;margin:15px 0;box-shadow:0 2px 10px #102f2912}button{padding:13px;border:0;border-radius:10px;background:#16704e;color:white;font:inherit;font-weight:700;min-width:100px}button.off{background:#e1f1e9;color:#165b41}button:disabled{opacity:.45}.controls{display:flex;gap:12px}.muted{color:#667b73;font-size:14px}.error{color:#a52828}.badge{font-weight:700}
+</style></head>
+<body><main><a href="./app.html">← Terug naar LCP</a><h1>Online lichtbeheer</h1><p class="muted">Dalton VWO · uitsluitend goedgekeurde gewone verlichting</p><p id="notice" role="status">Verbinding maken…</p><div id="lights"></div><p class="muted">De fysieke lichtschakelaars blijven beschikbaar. De getoonde stand is de laatst gemelde Zigbee-toestand; bij offline is die onbekend. Geen noodverlichting bedienen.</p></main>
+<script type="module">
+import{createClient}from'https://esm.sh/@supabase/supabase-js@2.57.0';
+const db=createClient('https://jrlcofhpxvnlqzirjdbd.supabase.co','sb_publishable_l-rXo1gmk9dGQ2QogsUexw_bAZfd84R');
+const el=id=>document.getElementById(id), root=el('lights'), notice=el('notice');
+let busy=false, pollBusy=false, allowed=false, updated=0, generation=0;
+const labels={pending:'Opdracht aangeboden',claimed:'Opdracht bij ontvanger',applied:'Stand gemeld',failed:'Niet bevestigd',expired:'Opdracht verlopen'};
+function node(tag, text, cls){const x=document.createElement(tag);x.textContent=text;if(cls)x.className=cls;return x;}
+function clear(){generation++;root.replaceChildren();updated=0;}
+function disable(){root.querySelectorAll('button').forEach(b=>b.disabled=true);}
+async function refresh(){
+ if(!allowed||pollBusy||busy)return;
+ pollBusy=true;const gen=generation;
+ try{
+  const {data,error}=await db.rpc('lcp_lights_dashboard');
+  if(gen!==generation)return;
+  if(error||!Array.isArray(data))throw Error();
+  updated=Date.now();root.replaceChildren();let count=0;
+  for(const g of data){
+   if(!g.enabled)continue;
+   for(const d of g.devices||[]){
+    count++;const card=node('section','', 'panel');card.append(node('h2',d.name),node('p',d.available?(d.state==='ON'?'Aan':'Uit'):'Offline / onbekend','badge'));
+    const p=node('p',d.latest?labels[d.latest.status]||'':'', 'muted');card.append(p);
+    const ctr=node('div','','controls');
+    for(const [value,label] of [['ON','Aan'],['OFF','Uit']]){
+     const button=node('button',label,value==='OFF'?'off':'');
+     button.disabled=!d.available||!g.online||d.state===value||['pending','claimed'].includes(d.latest?.status);
+     button.onclick=async()=>{
+      if(button.disabled||busy||!allowed||Date.now()-updated>7000)return;
+      if(!confirm(d.name+' '+label.toLowerCase()+' zetten?'))return;
+      if(!allowed||Date.now()-updated>7000||button.disabled)return;
+      busy=true;disable();notice.textContent='Opdracht aanbieden…';
+      try{const {error}=await db.rpc('lcp_lights_request',{p_gateway:g.id,p_device:d.id,p_desired:value});if(error)throw Error();notice.textContent='Opdracht aangeboden; wacht op de gemelde stand.';}
+      catch{notice.textContent='Opdracht niet bevestigd. Controleer de status; probeer niet blind opnieuw.';}
+      finally{busy=false;await refresh();}
+     };
+     ctr.append(button);
+    }
+    card.append(ctr);root.append(card);
+   }
+  }
+  notice.textContent=count?'Actuele ontvangerstatus':'Nog geen lichtgroepen geactiveerd op de mini-pc.';
+ }catch{clear();notice.textContent='Lichtbeheer niet beschikbaar. Er worden geen opdrachten verzonden.';}finally{pollBusy=false;}
+}
+async function init(){
+ const {data:{user}}=await db.auth.getUser();
+ if(!user){notice.textContent='Log eerst in bij LCP.';return;}
+ const {data,error}=await db.from('lcp_members').select('role').eq('user_id',user.id).single();
+ if(error||data?.role!=='admin'){notice.textContent='Lichtbeheer is alleen beschikbaar voor de LCP-beheerder.';return;}
+ allowed=true;await refresh();
+}
+db.auth.onAuthStateChange(event=>{if(event==='SIGNED_OUT'){allowed=false;clear();notice.textContent='Uitgelogd.';}});
+setInterval(()=>{if(Date.now()-updated>7000)disable();},500);
+setInterval(refresh,3000);
+window.addEventListener('offline',()=>{clear();notice.textContent='Geen internetverbinding.';});
+init().catch(()=>{clear();notice.textContent='Inloggen of verbinden mislukt.';});
+</script></body></html>
